@@ -1015,13 +1015,26 @@ renderCountdown();
             else if (nextBtn && !nextBtn.classList.contains("hide")) nextBtn.click();
           }
         });
-const quizViewEl = document.getElementById("quizView");
-if (quizViewEl && typeof MutationObserver !== "undefined") {
-  const obs = new MutationObserver(() => updateTypingUI());
-  obs.observe(quizViewEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
-}
-        
-        
+        const quizViewEl = document.getElementById("quizView");
+        if (quizViewEl && typeof MutationObserver !== "undefined") {
+          let syncing = false;
+          let lastSig = "";
+          const obs = new MutationObserver(() => {
+            if (syncing) return;
+            const qWord = document.getElementById("questionWord")?.textContent || "";
+            const isHidden = quizViewEl.classList.contains("hide");
+            const sig = `${isHidden}|${qWord}|${isMistakeMode}|${dir}`;
+            if (sig === lastSig) return;
+            lastSig = sig;
+            syncing = true;
+            try {
+              updateTypingUI();
+            } finally {
+              queueMicrotask(() => { syncing = false; });
+            }
+          });
+          obs.observe(quizViewEl, { childList: true, subtree: true });
+        }
 
         // Оновлюємо інтерфейс при перемиканні напрямку EN↔UA або натисканні "Далі"
         document.getElementById("dirBtn")?.addEventListener("click", () => setTimeout(updateTypingUI, 10));
