@@ -9,6 +9,7 @@
     :root {
       --bg: #0c0c0e;
       --card: #17171b;
+      --card-hover: #1e1e24;
       --border: #282830;
       --text: #f3f4f6;
       --muted: #9ca3af;
@@ -37,9 +38,9 @@
       font-size: 14px;
       cursor: pointer;
     }
+    .btn:active { transform: scale(0.99); }
     .btn.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
-    select.btn { width: 100%; margin-bottom: 10px; }
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
     .box {
       background: var(--card);
       border: 1px solid var(--border);
@@ -49,6 +50,34 @@
     }
     .num { font-size: 20px; font-weight: 700; }
     .lbl { font-size: 12px; color: var(--muted); }
+    .section-title { font-size: 20px; font-weight: 700; margin: 6px 0 12px; }
+    .topic-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .topic-card:hover { background: var(--card-hover); }
+    .emoji-badge {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .topic-meta { flex: 1; min-width: 0; }
+    .topic-title { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+    .topic-sub { font-size: 13px; color: var(--muted); }
+    .chev { color: var(--muted); font-size: 20px; }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -57,6 +86,7 @@
       margin-bottom: 10px;
       cursor: pointer;
     }
+    .card:hover { background: var(--card-hover); }
     .card-title { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
     .card-sub { font-size: 13px; color: var(--muted); }
     .q-cat { font-size: 12px; color: var(--muted); margin-top: 8px; }
@@ -76,16 +106,27 @@
     .opt.ok { background: var(--ok-bg); border-color: var(--ok-br); }
     .opt.bad { background: var(--bad-bg); border-color: var(--bad-br); }
     .feedback { margin: 10px 0 14px; font-size: 14px; color: var(--muted); min-height: 20px; }
+    .err {
+      background: var(--bad-bg);
+      border: 1px solid var(--bad-br);
+      color: #fecaca;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
     .hide { display: none; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="top">
-      <button id="backBtn" class="btn hide" onclick="goHome()">← Назад</button>
+      <button id="backBtn" class="btn hide" type="button">← Назад</button>
       <div id="modeLabel" style="font-size:14px;color:var(--muted);">Слова зошит</div>
-      <button id="dirBtn" class="btn" onclick="toggleDir()">EN→UA</button>
+      <button id="dirBtn" class="btn" type="button">EN→UA</button>
     </div>
+
+    <div id="errBox" class="err hide"></div>
 
     <div class="stats">
       <div class="box"><div id="stTotal" class="num">0</div><div class="lbl">відповідей</div></div>
@@ -93,20 +134,22 @@
       <div class="box"><div id="stStreak" class="num">0</div><div class="lbl">рекорд 🔥</div></div>
     </div>
 
-    <div id="homeView">
-      <select id="catSelect" class="btn" onchange="updateCategoryCounts()">
-        <option value="ALL">Усі теми</option>
-      </select>
+    <div id="topicsView">
+      <div class="section-title">Теми</div>
+      <div id="topicsList"></div>
+    </div>
 
-      <div class="card" onclick="startQuiz('all')">
-        <div class="card-title">Усі слова обраної теми (тест)</div>
+    <div id="topicMenuView" class="hide">
+      <div id="selectedTopicTitle" class="section-title"></div>
+      <div class="card" id="startAllBtn">
+        <div class="card-title">Усі слова теми (тест)</div>
         <div class="card-sub" id="allCount">Випадковий порядок</div>
       </div>
-      <div class="card" onclick="startQuiz('round10')">
+      <div class="card" id="startRound10Btn">
         <div class="card-title">Раунд на 10 слів</div>
         <div class="card-sub">Коротке тренування з 4 варіантами</div>
       </div>
-      <div class="card" onclick="startQuiz('mistakes')">
+      <div class="card" id="startMistakesBtn">
         <div class="card-title">Робота над помилками</div>
         <div class="card-sub" id="mistakesCount">0 слів чекає</div>
       </div>
@@ -118,255 +161,202 @@
       <div id="questionWord" class="q-word"></div>
       <div id="options"></div>
       <div id="feedback" class="feedback"></div>
-      <button id="nextBtn" class="btn primary hide" style="width:100%;" onclick="nextQuestion()">Далі</button>
+      <button id="nextBtn" class="btn primary hide" style="width:100%;" type="button">Далі</button>
     </div>
   </div>
 
   <script>
-    const tg = window.Telegram?.WebApp;
-    if (tg) { tg.ready(); tg.expand(); }
+    (function () {
+      const showErr = (msg) => {
+        const box = document.getElementById("errBox");
+        box.textContent = msg;
+        box.classList.remove("hide");
+      };
 
-    const CATS = {
-      people: "Людина та стосунки",
-      money: "Робота та гроші",
-      home: "Житло та побут",
-      food: "Їжа та кулінарія",
-      study: "Навчання та медіа",
-      travel: "Подорожі та природа",
-      actions: "Дії та оцінка",
-      connectors: "Конектори та фразові"
-    };
+      window.addEventListener("error", (e) => showErr("Помилка скрипту: " + e.message));
 
-    const RAW_WORDS = [
-      // 1. Людина, характер, стосунки та документи
-      { en: "ordinary", ua: "звичайний", cat: CATS.people },
-      { en: "opinion", ua: "думка, точка зору", cat: CATS.people },
-      { en: "divorced", ua: "розлучений", cat: CATS.people },
-      { en: "marital status", ua: "сімейний стан", cat: CATS.people },
-      { en: "occupation = job", ua: "професія, робота", cat: CATS.people },
-      { en: "widowed", ua: "овдовілий", cat: CATS.people },
-      { en: "ethnic origin", ua: "етнічне походження", cat: CATS.people },
-      { en: "next of kin", ua: "найближчі родичі", cat: CATS.people },
-      { en: "caring", ua: "турботливий", cat: CATS.people },
-      { en: "responsible", ua: "відповідальний", cat: CATS.people },
-      { en: "irresponsible", ua: "безвідповідальний", cat: CATS.people },
-      { en: "rebellious", ua: "бунтарський / бунтар", cat: CATS.people },
-      { en: "stubborn", ua: "впертий", cat: CATS.people },
-      { en: "patient", ua: "терплячий, спокійний", cat: CATS.people },
-      { en: "impatient", ua: "нетерплячий", cat: CATS.people },
-      { en: "reserved", ua: "стриманий", cat: CATS.people },
-      { en: "consistent", ua: "послідовний", cat: CATS.people },
-      { en: "insecure", ua: "невпевнений, незахищений", cat: CATS.people },
-      { en: "immature", ua: "незрілий", cat: CATS.people },
-      { en: "adolescence", ua: "підлітковий вік, дорослішання", cat: CATS.people },
-      { en: "generation gap", ua: "розрив між поколіннями", cat: CATS.people },
-      { en: "get engaged", ua: "заручитися", cat: CATS.people },
-      { en: "extended family", ua: "розширена сім’я (родичі)", cat: CATS.people },
-      { en: "immediate family", ua: "найближча сім’я", cat: CATS.people },
-      { en: "union", ua: "об’єднання, союз", cat: CATS.people },
-      { en: "spoil / spoilt", ua: "псувати / розпещений, зіпсований", cat: CATS.people },
-      { en: "sincerity", ua: "щирість", cat: CATS.people },
-      { en: "irritation", ua: "роздратування", cat: CATS.people },
-      { en: "embarrassing", ua: "незручний, соромний", cat: CATS.people },
-      { en: "citizen", ua: "громадянин, житель", cat: CATS.people },
-      { en: "inhabitants", ua: "мешканці, жителі", cat: CATS.people },
-      { en: "tenant", ua: "мешканець, орендар", cat: CATS.people },
-      { en: "community", ua: "спільнота", cat: CATS.people },
-      { en: "society", ua: "суспільство", cat: CATS.people },
-      { en: "youth", ua: "молодь", cat: CATS.people },
-      { en: "crowd / crowded", ua: "натовп / переповнений", cat: CATS.people },
-      { en: "gossip", ua: "плітки", cat: CATS.people },
-      { en: "offend", ua: "ображати, кривдити", cat: CATS.people },
-      { en: "desperate", ua: "відчайдушний", cat: CATS.people },
-      { en: "take responsibility for others", ua: "брати відповідальність за інших", cat: CATS.people },
+      try {
+        const tg = window.Telegram?.WebApp;
+        if (tg) { tg.ready(); tg.expand(); }
 
-      // 2. Робота, гроші, власність та бізнес
-      { en: "property", ua: "власність, майно", cat: CATS.money },
-      { en: "inherit / inheritance", ua: "успадковувати / спадок", cat: CATS.money },
-      { en: "wealth", ua: "багатство", cat: CATS.money },
-      { en: "fortune", ua: "удача, успіх, статок", cat: CATS.money },
-      { en: "income", ua: "дохід", cat: CATS.money },
-      { en: "profit", ua: "прибуток, дохід", cat: CATS.money },
-      { en: "tax", ua: "податок", cat: CATS.money },
-      { en: "fee", ua: "плата, внесок", cat: CATS.money },
-      { en: "budget", ua: "бюджет", cat: CATS.money },
-      { en: "rent", ua: "орендувати, орендна плата", cat: CATS.money },
-      { en: "purchase = buy", ua: "купувати, покупка", cat: CATS.money },
-      { en: "earn", ua: "заробляти", cat: CATS.money },
-      { en: "factory", ua: "фабрика, завод", cat: CATS.money },
-      { en: "equipment", ua: "обладнання", cat: CATS.money },
-      { en: "supply", ua: "постачати, запаси", cat: CATS.money },
-      { en: "stock", ua: "склад, запаси", cat: CATS.money },
-      { en: "storage", ua: "зберігання, склад", cat: CATS.money },
-      { en: "entrepreneur", ua: "підприємець", cat: CATS.money },
-      { en: "launch", ua: "запускати", cat: CATS.money },
-      { en: "promotion", ua: "підвищення (посади)", cat: CATS.money },
-      { en: "retirement", ua: "вихід на пенсію, пенсія", cat: CATS.money },
-      { en: "eligible", ua: "такий, що має право / придатний", cat: CATS.money },
-      { en: "receipt", ua: "чек, квитанція", cat: CATS.money },
-      { en: "store", ua: "магазин, склад; зберігати", cat: CATS.money },
+        const TOPICS = [
+          { key: "ALL", title: "Усі теми (мікс)", emoji: "🎲", bg: "#1d2939" },
+          { key: "Людина та стосунки", title: "Людина та стосунки", emoji: "🫶", bg: "#3b1d2a" },
+          { key: "Робота та гроші", title: "Робота та гроші", emoji: "💼", bg: "#1b3328" },
+          { key: "Житло та побут", title: "Житло та побут", emoji: "🏡", bg: "#2b243b" },
+          { key: "Їжа та кулінарія", title: "Їжа та кулінарія", emoji: "🍓", bg: "#3a2419" },
+          { key: "Навчання та медіа", title: "Навчання та медіа", emoji: "📚", bg: "#192d3d" },
+          { key: "Подорожі та природа", title: "Подорожі та природа", emoji: "✈️", bg: "#173236" },
+          { key: "Дії та оцінка", title: "Дії та оцінка", emoji: "⚡", bg: "#332c19" },
+          { key: "Конектори та фразові", title: "Конектори та фразові", emoji: "🧩", bg: "#272238" }
+        ];
 
-      // 3. Житло, будівлі та побут
-      { en: "accommodation", ua: "житло", cat: CATS.home },
-      { en: "luxury / luxurious", ua: "розкіш / розкішний", cat: CATS.home },
-      { en: "area", ua: "територія, район", cat: CATS.home },
-      { en: "condition (in good/bad condition)", ua: "стан, умова (у хорошому/поганому стані)", cat: CATS.home },
-      { en: "basement", ua: "підвал", cat: CATS.home },
-      { en: "storey = floor", ua: "поверх", cat: CATS.home },
-      { en: "ground floor", ua: "перший поверх (UK)", cat: CATS.home },
-      { en: "first floor", ua: "другий поверх (UK)", cat: CATS.home },
-      { en: "second floor", ua: "третій поверх (UK)", cat: CATS.home },
-      { en: "spare", ua: "вільний, запасний", cat: CATS.home },
-      { en: "cluttered", ua: "захаращений", cat: CATS.home },
-      { en: "renovate", ua: "відновлювати, оновлювати", cat: CATS.home },
-      { en: "maintain", ua: "підтримувати в належному стані", cat: CATS.home },
-      { en: "repair = mend = do up", ua: "ремонтувати", cat: CATS.home },
-      { en: "laundry", ua: "пральня, білизна для прання", cat: CATS.home },
-      { en: "lock up", ua: "замикати", cat: CATS.home },
-      { en: "facilities", ua: "зручності, умови", cat: CATS.home },
-      { en: "belonging = thing = item", ua: "річ, предмет", cat: CATS.home },
-      { en: "footwear", ua: "взуття", cat: CATS.home },
-      { en: "toiletries", ua: "туалетні приналежності", cat: CATS.home },
-      { en: "cutlery", ua: "столові прибори", cat: CATS.home },
-      { en: "crockery", ua: "посуд", cat: CATS.home },
-      { en: "wrap", ua: "обгортка, упаковка", cat: CATS.home },
-      { en: "cover", ua: "покривати", cat: CATS.home },
+        const RAW_WORDS = [
+          { en: "ordinary", ua: "звичайний", cat: "Людина та стосунки" },
+          { en: "opinion", ua: "думка, точка зору", cat: "Людина та стосунки" },
+          { en: "divorced", ua: "розлучений", cat: "Людина та стосунки" },
+          { en: "marital status", ua: "сімейний стан", cat: "Людина та стосунки" },
+          { en: "occupation = job", ua: "професія, робота", cat: "Людина та стосунки" },
+          { en: "widowed", ua: "овдовілий", cat: "Людина та стосунки" },
+          { en: "ethnic origin", ua: "етнічне походження", cat: "Людина та стосунки" },
+          { en: "next of kin", ua: "найближчі родичі", cat: "Людина та стосунки" },
+          { en: "caring", ua: "турботливий", cat: "Людина та стосунки" },
+          { en: "responsible", ua: "відповідальний", cat: "Людина та стосунки" },
+          { en: "irresponsible", ua: "безвідповідальний", cat: "Людина та стосунки" },
+          { en: "rebellious", ua: "бунтарський / бунтар", cat: "Людина та стосунки" },
+          { en: "stubborn", ua: "впертий", cat: "Людина та стосунки" },
+          { en: "patient", ua: "терплячий, спокійний", cat: "Людина та стосунки" },
+          { en: "impatient", ua: "нетерплячий", cat: "Людина та стосунки" },
+          { en: "reserved", ua: "стриманий", cat: "Людина та стосунки" },
+          { en: "consistent", ua: "послідовний", cat: "Людина та стосунки" },
+          { en: "insecure", ua: "невпевнений, незахищений", cat: "Людина та стосунки" },
+          { en: "immature", ua: "незрілий", cat: "Людина та стосунки" },
+          { en: "adolescence", ua: "підлітковий вік, дорослішання", cat: "Людина та стосунки" },
+          { en: "generation gap", ua: "розрив між поколіннями", cat: "Людина та стосунки" },
+          { en: "get engaged", ua: "заручитися", cat: "Людина та стосунки" },
+          { en: "extended family", ua: "розширена сім’я (родичі)", cat: "Людина та стосунки" },
+          { en: "immediate family", ua: "найближча сім’я", cat: "Людина та стосунки" },
+          { en: "union", ua: "об’єднання, союз", cat: "Людина та стосунки" },
+          { en: "spoil / spoilt", ua: "псувати / розпещений, зіпсований", cat: "Людина та стосунки" },
+          { en: "sincerity", ua: "щирість", cat: "Людина та стосунки" },
+          { en: "irritation", ua: "роздратування", cat: "Людина та стосунки" },
+          { en: "embarrassing", ua: "незручний, соромний", cat: "Людина та стосунки" },
+          { en: "citizen", ua: "громадянин, житель", cat: "Людина та стосунки" },
+          { en: "inhabitants", ua: "мешканці, жителі", cat: "Людина та стосунки" },
+          { en: "tenant", ua: "мешканець, орендар", cat: "Людина та стосунки" },
+          { en: "community", ua: "спільнота", cat: "Людина та стосунки" },
+          { en: "society", ua: "суспільство", cat: "Людина та стосунки" },
+          { en: "youth", ua: "молодь", cat: "Людина та стосунки" },
+          { en: "crowd / crowded", ua: "натовп / переповнений", cat: "Людина та стосунки" },
+          { en: "gossip", ua: "плітки", cat: "Людина та стосунки" },
+          { en: "offend", ua: "ображати, кривдити", cat: "Людина та стосунки" },
+          { en: "desperate", ua: "відчайдушний", cat: "Людина та стосунки" },
 
-      // 4. Їжа, напої та кулінарія
-      { en: "consume", ua: "споживати", cat: CATS.food },
-      { en: "tin / tinned food", ua: "бляшанка / консерви", cat: CATS.food },
-      { en: "beverage", ua: "напій", cat: CATS.food },
-      { en: "soft drink", ua: "безалкогольний напій", cat: CATS.food },
-      { en: "poultry", ua: "м’ясо птиці", cat: CATS.food },
-      { en: "artificial", ua: "штучний", cat: CATS.food },
-      { en: "raw", ua: "сирий", cat: CATS.food },
-      { en: "undercooked / overcooked", ua: "недоготовлений / перетриманий", cat: CATS.food },
-      { en: "second helping", ua: "добавка, друга порція", cat: CATS.food },
-      { en: "nutrition", ua: "харчування, поживність", cat: CATS.food },
-      { en: "recipe", ua: "кулінарний рецепт", cat: CATS.food },
-      { en: "prescription", ua: "лікарський рецепт", cat: CATS.food },
-      { en: "leave a tip / tip", ua: "залишати чайові / чайові", cat: CATS.food },
-      { en: "cooker", ua: "кухонна плита", cat: CATS.food },
-      { en: "cook", ua: "кухар, готувати", cat: CATS.food },
-      { en: "bitter", ua: "гіркий", cat: CATS.food },
-      { en: "sour", ua: "кислий", cat: CATS.food },
-      { en: "dry / dried", ua: "сухий / висушений", cat: CATS.food },
-      { en: "skimmed", ua: "знежирений", cat: CATS.food },
-      { en: "stale", ua: "черствий, несвіжий", cat: CATS.food },
-      { en: "crusty", ua: "хрусткий, зі скоринкою", cat: CATS.food },
-      { en: "wholemeal", ua: "цільнозерновий", cat: CATS.food },
-      { en: "chop", ua: "нарізати на шматки", cat: CATS.food },
-      { en: "seasoning", ua: "приправа, спеції", cat: CATS.food },
-      { en: "sprinkle", ua: "посипати", cat: CATS.food },
-      { en: "stir", ua: "помішувати", cat: CATS.food },
-      { en: "heat", ua: "нагрівати, тепло", cat: CATS.food },
-      { en: "expiry date", ua: "кінець терміну придатності", cat: CATS.food },
-      { en: "gone off", ua: "зіпсований (про їжу)", cat: CATS.food },
-      { en: "junk food = fast food", ua: "нездорова / швидка їжа", cat: CATS.food },
-      { en: "harvest", ua: "урожай", cat: CATS.food },
-      { en: "cuisine", ua: "кухня (національна)", cat: CATS.food },
-      { en: "oriental", ua: "східний (азійський)", cat: CATS.food },
+          { en: "property", ua: "власність, майно", cat: "Робота та гроші" },
+          { en: "inherit / inheritance", ua: "успадковувати / спадок", cat: "Робота та гроші" },
+          { en: "wealth", ua: "багатство", cat: "Робота та гроші" },
+          { en: "fortune", ua: "удача, успіх, статок", cat: "Робота та гроші" },
+          { en: "income", ua: "дохід", cat: "Робота та гроші" },
+          { en: "profit", ua: "прибуток, дохід", cat: "Робота та гроші" },
+          { en: "tax", ua: "податок", cat: "Робота та гроші" },
+          { en: "fee", ua: "плата, внесок", cat: "Робота та гроші" },
+          { en: "budget", ua: "бюджет", cat: "Робота та гроші" },
+          { en: "rent", ua: "орендувати, орендна плата", cat: "Робота та гроші" },
+          { en: "purchase = buy", ua: "купувати, покупка", cat: "Робота та гроші" },
+          { en: "earn", ua: "заробляти", cat: "Робота та гроші" },
+          { en: "factory", ua: "фабрика, завод", cat: "Робота та гроші" },
+          { en: "equipment", ua: "обладнання", cat: "Робота та гроші" },
+          { en: "supply", ua: "постачати, запаси", cat: "Робота та гроші" },
+          { en: "stock", ua: "склад, запаси", cat: "Робота та гроші" },
+          { en: "storage", ua: "зберігання, склад", cat: "Робота та гроші" },
+          { en: "entrepreneur", ua: "підприємець", cat: "Робота та гроші" },
+          { en: "launch", ua: "запускати", cat: "Робота та гроші" },
+          { en: "promotion", ua: "підвищення (посади)", cat: "Робота та гроші" },
+          { en: "retirement", ua: "вихід на пенсію, пенсія", cat: "Робота та гроші" },
+          { en: "eligible", ua: "такий, що має право / придатний", cat: "Робота та гроші" },
+          { en: "receipt", ua: "чек, квитанція", cat: "Робота та гроші" },
+          { en: "store", ua: "магазин, склад; зберігати", cat: "Робота та гроші" },
 
-      // 5. Навчання, наука, медіа та мистецтво
-      { en: "cram", ua: "зубріння", cat: CATS.study },
-      { en: "mock exams", ua: "пробні іспити", cat: CATS.study },
-      { en: "revise / revision", ua: "повторювати / повторення", cat: CATS.study },
-      { en: "assignment", ua: "завдання", cat: CATS.study },
-      { en: "review", ua: "огляд, рецензія", cat: CATS.study },
-      { en: "take notes", ua: "робити нотатки, записувати", cat: CATS.study },
-      { en: "do research", ua: "проводити дослідження", cat: CATS.study },
-      { en: "investigate / investigation", ua: "розслідувати / розслідування", cat: CATS.study },
-      { en: "edit", ua: "редагувати", cat: CATS.study },
-      { en: "advertisement = ad = advert", ua: "реклама", cat: CATS.study },
-      { en: "exhibition / exhibits", ua: "виставка / експонати", cat: CATS.study },
-      { en: "display", ua: "показувати, експонувати", cat: CATS.study },
-      { en: "entertainment / entertain", ua: "розвага / розважати", cat: CATS.study },
-      { en: "invention / invent / inventor", ua: "винахід / винайти / винахідник", cat: CATS.study },
-      { en: "reference", ua: "посилання", cat: CATS.study },
-      { en: "preliminary", ua: "попередній", cat: CATS.study },
-      { en: "conduct", ua: "проводити (дослідження)", cat: CATS.study },
-      { en: "author states", ua: "автор зазначає", cat: CATS.study },
-      { en: "which of the following is stated", ua: "що з наступного зазначено", cat: CATS.study },
-      { en: "in the article", ua: "у статті", cat: CATS.study },
-      { en: "fossils", ua: "скам’янілості, рештки", cat: CATS.study },
+          { en: "accommodation", ua: "житло", cat: "Житло та побут" },
+          { en: "luxury / luxurious", ua: "розкіш / розкішний", cat: "Житло та побут" },
+          { en: "area", ua: "територія, район", cat: "Житло та побут" },
+          { en: "condition", ua: "стан, умова", cat: "Житло та побут" },
+          { en: "basement", ua: "підвал", cat: "Житло та побут" },
+          { en: "storey = floor", ua: "поверх", cat: "Житло та побут" },
+          { en: "ground floor", ua: "перший поверх (UK)", cat: "Житло та побут" },
+          { en: "first floor", ua: "другий поверх (UK)", cat: "Житло та побут" },
+          { en: "second floor", ua: "третій поверх (UK)", cat: "Житло та побут" },
+          { en: "spare", ua: "вільний, запасний", cat: "Житло та побут" },
+          { en: "cluttered", ua: "захаращений", cat: "Житло та побут" },
+          { en: "renovate", ua: "відновлювати, оновлювати", cat: "Житло та побут" },
+          { en: "maintain", ua: "підтримувати в належному стані", cat: "Житло та побут" },
+          { en: "repair = mend = do up", ua: "ремонтувати", cat: "Житло та побут" },
+          { en: "laundry", ua: "пральня, білизна для прання", cat: "Житло та побут" },
+          { en: "lock up", ua: "замикати", cat: "Житло та побут" },
+          { en: "facilities", ua: "зручності, умови", cat: "Житло та побут" },
+          { en: "belonging = item", ua: "річ, предмет", cat: "Житло та побут" },
+          { en: "footwear", ua: "взуття", cat: "Житло та побут" },
+          { en: "toiletries", ua: "туалетні приналежності", cat: "Житло та побут" },
+          { en: "cutlery", ua: "столові прибори", cat: "Житло та побут" },
+          { en: "crockery", ua: "посуд", cat: "Житло та побут" },
+          { en: "wrap", ua: "обгортка, упаковка", cat: "Житло та побут" },
 
-      // 6. Подорожі, транспорт, географія та природа
-      { en: "vehicle", ua: "транспортний засіб", cat: CATS.travel },
-      { en: "vessel", ua: "судно", cat: CATS.travel },
-      { en: "sail", ua: "плавання, йти під вітрилом", cat: CATS.travel },
-      { en: "aboard", ua: "на борту", cat: CATS.travel },
-      { en: "route", ua: "маршрут", cat: CATS.travel },
-      { en: "trail", ua: "дорога, стежка, шлях", cat: CATS.travel },
-      { en: "fare", ua: "плата за проїзд", cat: CATS.travel },
-      { en: "railway", ua: "залізниця", cat: CATS.travel },
-      { en: "get on the train / bus", ua: "сідати в потяг / автобус", cat: CATS.travel },
-      { en: "depart", ua: "вирушати", cat: CATS.travel },
-      { en: "reach", ua: "досягати, дістатися", cat: CATS.travel },
-      { en: "land", ua: "земля, приземлятися", cat: CATS.travel },
-      { en: "take off", ua: "злітати, підніматися", cat: CATS.travel },
-      { en: "entrance", ua: "вхід", cat: CATS.travel },
-      { en: "mediterranean", ua: "середземноморський", cat: CATS.travel },
-      { en: "surface", ua: "поверхня", cat: CATS.travel },
-      { en: "surround", ua: "оточувати", cat: CATS.travel },
-      { en: "calf", ua: "дитинча тварини (теля)", cat: CATS.travel },
-      { en: "paw", ua: "лапа, лапка", cat: CATS.travel },
-      { en: "wound", ua: "рана", cat: CATS.travel },
-      { en: "injured", ua: "поранений", cat: CATS.travel },
-      { en: "bark", ua: "гавкати", cat: CATS.travel },
-      { en: "breed", ua: "порода", cat: CATS.travel },
-      { en: "crew", ua: "екіпаж, команда", cat: CATS.travel },
+          { en: "consume", ua: "споживати", cat: "Їжа та кулінарія" },
+          { en: "tin / tinned food", ua: "бляшанка / консерви", cat: "Їжа та кулінарія" },
+          { en: "beverage", ua: "напій", cat: "Їжа та кулінарія" },
+          { en: "soft drink", ua: "безалкогольний напій", cat: "Їжа та кулінарія" },
+          { en: "poultry", ua: "м’ясо птиці", cat: "Їжа та кулінарія" },
+          { en: "artificial", ua: "штучний", cat: "Їжа та кулінарія" },
+          { en: "raw", ua: "сирий", cat: "Їжа та кулінарія" },
+          { en: "undercooked / overcooked", ua: "недоготовлений / перетриманий", cat: "Їжа та кулінарія" },
+          { en: "second helping", ua: "добавка, друга порція", cat: "Їжа та кулінарія" },
+          { en: "nutrition", ua: "харчування, поживність", cat: "Їжа та кулінарія" },
+          { en: "recipe", ua: "кулінарний рецепт", cat: "Їжа та кулінарія" },
+          { en: "prescription", ua: "лікарський рецепт", cat: "Їжа та кулінарія" },
+          { en: "leave a tip / tip", ua: "залишати чайові / чайові", cat: "Їжа та кулінарія" },
+          { en: "cooker", ua: "кухонна плита", cat: "Їжа та кулінарія" },
+          { en: "cook", ua: "кухар, готувати", cat: "Їжа та кулінарія" },
+          { en: "bitter", ua: "гіркий", cat: "Їжа та кулінарія" },
+          { en: "sour", ua: "кислий", cat: "Їжа та кулінарія" },
+          { en: "dry / dried", ua: "сухий / висушений", cat: "Їжа та кулінарія" },
+          { en: "skimmed", ua: "знежирений", cat: "Їжа та кулінарія" },
+          { en: "stale", ua: "черствий, несвіжий", cat: "Їжа та кулінарія" },
+          { en: "crusty", ua: "хрусткий, зі скоринкою", cat: "Їжа та кулінарія" },
+          { en: "wholemeal", ua: "цільнозерновий", cat: "Їжа та кулінарія" },
+          { en: "chop", ua: "нарізати на шматки", cat: "Їжа та кулінарія" },
+          { en: "seasoning", ua: "приправа, спеції", cat: "Їжа та кулінарія" },
+          { en: "sprinkle", ua: "посипати", cat: "Їжа та кулінарія" },
+          { en: "stir", ua: "помішувати", cat: "Їжа та кулінарія" },
+          { en: "heat", ua: "нагрівати, тепло", cat: "Їжа та кулінарія" },
+          { en: "expiry date", ua: "кінець терміну придатності", cat: "Їжа та кулінарія" },
+          { en: "gone off", ua: "зіпсований (про їжу)", cat: "Їжа та кулінарія" },
+          { en: "junk food = fast food", ua: "нездорова / швидка їжа", cat: "Їжа та кулінарія" },
+          { en: "harvest", ua: "урожай", cat: "Їжа та кулінарія" },
+          { en: "cuisine", ua: "кухня (національна)", cat: "Їжа та кулінарія" },
+          { en: "oriental", ua: "східний (азійський)", cat: "Їжа та кулінарія" },
 
-      // 7. Дії, оцінка, закони, суспільство та емоції
-      { en: "obvious", ua: "очевидний, очевидно", cat: CATS.actions },
-      { en: "confirm", ua: "підтверджувати", cat: CATS.actions },
-      { en: "rare", ua: "рідкісний", cat: CATS.actions },
-      { en: "fear", ua: "страх", cat: CATS.actions },
-      { en: "glimpse", ua: "миттєвий погляд", cat: CATS.actions },
-      { en: "reliable", ua: "надійний", cat: CATS.actions },
-      { en: "flaw", ua: "недолік, хиба", cat: CATS.actions },
-      { en: "refuse", ua: "відмовлятися", cat: CATS.actions },
-      { en: "select / selection", ua: "обирати / вибір", cat: CATS.actions },
-      { en: "occasion", ua: "подія, нагода", cat: CATS.actions },
-      { en: "sophisticated = modern", ua: "сучасний, складний", cat: CATS.actions },
-      { en: "vary", ua: "відрізнятися, змінюватися", cat: CATS.actions },
-      { en: "original", ua: "початковий, перший", cat: CATS.actions },
-      { en: "variety", ua: "різноманіття", cat: CATS.actions },
-      { en: "remain", ua: "залишатися", cat: CATS.actions },
-      { en: "dedication", ua: "відданість", cat: CATS.actions },
-      { en: "honour", ua: "честь", cat: CATS.actions },
-      { en: "values", ua: "цінності", cat: CATS.actions },
-      { en: "valuable", ua: "цінний", cat: CATS.actions },
-      { en: "series", ua: "серія, низка", cat: CATS.actions },
-      { en: "consider", ua: "вважати, розглядати", cat: CATS.actions },
-      { en: "recognise", ua: "впізнавати, визнавати", cat: CATS.actions },
-      { en: "extend", ua: "розширювати, поширюватися", cat: CATS.actions },
-      { en: "depend on", ua: "залежати від", cat: CATS.actions },
-      { en: "complain", ua: "скаржитися", cat: CATS.actions },
-      { en: "award", ua: "нагорода", cat: CATS.actions },
-      { en: "reward", ua: "винагорода, нагороджувати", cat: CATS.actions },
-      { en: "goal = aim", ua: "мета, ціль", cat: CATS.actions },
-      { en: "opportunity", ua: "можливість", cat: CATS.actions },
-      { en: "approach", ua: "підхід", cat: CATS.actions },
-      { en: "free of charge", ua: "безкоштовно", cat: CATS.actions },
-      { en: "sign", ua: "знак, вивіска", cat: CATS.actions },
-      { en: "greet / greeting", ua: "вітати / вітання", cat: CATS.actions },
-      { en: "spread", ua: "поширювати", cat: CATS.actions },
-      { en: "threat", ua: "загроза", cat: CATS.actions },
-      { en: "complete", ua: "завершувати, повний", cat: CATS.actions },
-      { en: "diverse", ua: "різноманітний", cat: CATS.actions },
-      { en: "inspiration", ua: "натхнення", cat: CATS.actions },
-      { en: "exceptional", ua: "винятковий", cat: CATS.actions },
-      { en: "require", ua: "вимагати, потребувати", cat: CATS.actions },
-      { en: "fundraising", ua: "збір коштів", cat: CATS.actions },
-      { en: "appreciate", ua: "цінувати, бути вдячним", cat: CATS.actions },
-      { en: "pressure", ua: "тиск", cat: CATS.actions },
-      { en: "punishment / punish", ua: "покарання / карати", cat: CATS.actions },
-      { en: "impress", ua: "вражати", cat: CATS.actions },
-      { en: "convince", ua: "переконувати", cat: CATS.actions },
-      { en: "benefit", ua: "користь, перевага", cat: CATS.actions },
-      { en: "concern", ua: "занепокоєння, стосуватися", cat: CATS.actions },
-      { en: "forbid", ua: "забороняти", cat: CATS.actions },
-      { en: "smuggling", ua: "контрабанда", cat: CATS.actions },
-      { en: "discover", ua: "відкривати, досліджувати", cat: CATS.actions },
-      { en: "lack / absence", ua: "нестача / відсутність", cat: CATS.actions },
-      { en: "trench", 
+          { en: "cram", ua: "зубріння", cat: "Навчання та медіа" },
+          { en: "mock exams", ua: "пробні іспити", cat: "Навчання та медіа" },
+          { en: "revise / revision", ua: "повторювати / повторення", cat: "Навчання та медіа" },
+          { en: "assignment", ua: "завдання", cat: "Навчання та медіа" },
+          { en: "review", ua: "огляд, рецензія", cat: "Навчання та медіа" },
+          { en: "take notes", ua: "робити нотатки, записувати", cat: "Навчання та медіа" },
+          { en: "do research", ua: "проводити дослідження", cat: "Навчання та медіа" },
+          { en: "investigate / investigation", ua: "розслідувати / розслідування", cat: "Навчання та медіа" },
+          { en: "edit", ua: "редагувати", cat: "Навчання та медіа" },
+          { en: "advertisement = ad", ua: "реклама", cat: "Навчання та медіа" },
+          { en: "exhibition / exhibits", ua: "виставка / експонати", cat: "Навчання та медіа" },
+          { en: "display", ua: "показувати, експонувати", cat: "Навчання та медіа" },
+          { en: "entertainment / entertain", ua: "розвага / розважати", cat: "Навчання та медіа" },
+          { en: "invention / invent / inventor", ua: "винахід / винайти / винахідник", cat: "Навчання та медіа" },
+          { en: "reference", ua: "посилання", cat: "Навчання та медіа" },
+          { en: "preliminary", ua: "попередній", cat: "Навчання та медіа" },
+          { en: "conduct", ua: "проводити (дослідження)", cat: "Навчання та медіа" },
+          { en: "author states", ua: "автор зазначає", cat: "Навчання та медіа" },
+          { en: "which of the following is stated", ua: "що з наступного зазначено", cat: "Навчання та медіа" },
+          { en: "in the article", ua: "у статті", cat: "Навчання та медіа" },
+          { en: "fossils", ua: "скам’янілості, рештки", cat: "Навчання та медіа" },
+
+          { en: "vehicle", ua: "транспортний засіб", cat: "Подорожі та природа" },
+          { en: "vessel", ua: "судно", cat: "Подорожі та природа" },
+          { en: "sail", ua: "плавання, йти під вітрилом", cat: "Подорожі та природа" },
+          { en: "aboard", ua: "на борту", cat: "Подорожі та природа" },
+          { en: "route", ua: "маршрут", cat: "Подорожі та природа" },
+          { en: "trail", ua: "дорога, стежка, шлях", cat: "Подорожі та природа" },
+          { en: "fare", ua: "плата за проїзд", cat: "Подорожі та природа" },
+          { en: "railway", ua: "залізниця", cat: "Подорожі та природа" },
+          { en: "get on the train / bus", ua: "сідати в потяг / автобус", cat: "Подорожі та природа" },
+          { en: "depart", ua: "вирушати", cat: "Подорожі та природа" },
+          { en: "reach", ua: "досягати, дістатися", cat: "Подорожі та природа" },
+          { en: "land", ua: "земля, приземлятися", cat: "Подорожі та природа" },
+          { en: "take off", ua: "злітати, підніматися", cat: "Подорожі та природа" },
+          { en: "entrance", ua: "вхід", cat: "Подорожі та природа" },
+          { en: "mediterranean", ua: "середземноморський", cat: "Подорожі та природа" },
+          { en: "surface", ua: "поверхня", cat: "Подорожі та природа" },
+          { en: "surround", ua: "оточувати", cat: "Подорожі та природа" },
+          { en: "calf", ua: "дитинча тварини (теля)", cat: "Подорожі та природа" },
+          { en: "paw", ua: "лапа, лапка", cat: "Подорожі та природа" },
+          { en: "wound", ua: "рана", cat: "Подорожі та природа" },
+          { en: "injured", ua: "поранений", cat: "Подорожі та природа" },
+          { en: "bark", ua: "гавкати", cat: "Подорожі та природа" },
+          { en: "breed", ua: "порода", cat: "Подорожі та природа
