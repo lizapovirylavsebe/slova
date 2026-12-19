@@ -2,7 +2,8 @@ name: Daily NMT Reminder
 
 on:
   schedule:
-    - cron: "0 16 * * *" # 16:00 UTC = 18:00 EET (зима) / 19:00 EEST (літо)
+    - cron: "0 6 * * *" # 06:00 UTC = 08:00 EET (зима) / 09:00 EEST (літо)
+  
   workflow_dispatch:
 
 jobs:
