@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Слова зошит — тренажер</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0c0c0e;
+      --card: #17171b;
+      --border: #282830;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #2563eb;
+      --ok-bg: #143322;
+      --ok-br: #22c55e;
+      --bad-bg: #3a161a;
+      --bad-br: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .btn.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+    }
+    .num { font-size: 20px; font-weight: 700; }
+    .lbl { font-size: 12px; color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+    .card-title { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+    .card-sub { font-size: 13px; color: var(--muted); }
+    .q-word { font-size: 24px; font-weight: 700; margin: 10px 0 14px; }
+    .opt {
+      width: 100%;
+      text-align: left;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 14px;
+      font-size: 15px;
+      margin-bottom: 8px;
+      cursor: pointer;
+    }
+    .opt.ok { background: var(--ok-bg); border-color: var(--ok-br); }
+    .opt.bad { background: var(--bad-bg); border-color: var(--bad-br); }
+    .feedback { margin: 10px 0 14px; font-size: 14px; color: var(--muted); min-height: 20px; }
+    .hide { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <button id="backBtn" class="btn hide" onclick="goHome()">← Назад</button>
+      <div id="modeLabel" style="font-size:14px;color:var(--muted);">Слова зошит</div>
+      <button class="btn" onclick="toggleDir()">EN→UA / UA→EN</button>
+    </div>
+
+    <div class="stats">
+      <div class="box"><div id="stTotal" class="num">0</div><div class="lbl">відповідей</div></div>
+      <div class="box"><div id="stAcc" class="num">0%</div><div class="lbl">правильних</div></div>
+      <div class="box"><div id="stStreak" class="num">0</div><div class="lbl">рекорд 🔥</div></div>
+    </div>
+
+    <div id="homeView">
+      <div class="card" onclick="startQuiz('all')">
+        <div class="card-title">Усі слова (тест)</div>
+        <div class="card-sub">Випадкові питання з усього списку</div>
+      </div>
+      <div class="card" onclick="startQuiz('round10')">
+        <div class="card-title">Раунд на 10 слів</div>
+        <div class="card-sub">Коротке тренування з результатом</div>
+      </div>
+      <div class="card" onclick="startQuiz('mistakes')">
+        <div class="card-title">Робота над помилками</div>
+        <div class="card-sub" id="mistakesCount">0 слів чекає</div>
+      </div>
+    </div>
+
+    <div id="quizView" class="hide">
+      <div id="progress" style="font-size:13px;color:var(--muted);"></div>
+      <div id="questionWord" class="q-word"></div>
+      <div id="options"></div>
+      <div id="feedback" class="feedback"></div>
+      <button id="nextBtn" class="btn primary hide" style="width:100%;" onclick="nextQuestion()">Далі</button>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const WORDS = [
+      { id: 1, en: "ordinary", ua: "звичайний" },
+      { id: 2, en: "opinion", ua: "думка, точка зору" },
+      { id: 3, en: "divorced", ua: "розлучений" },
+      { id: 4, en: "marital status", ua: "сімейний стан" },
+      { id: 5, en: "widowed", ua: "овдовілий" },
+      { id: 6, en: "reliable", ua: "надійний" },
+      { id: 7, en: "stubborn", ua: "впертий" },
+      { id: 8, en: "embarrassing", ua: "соромно, ніяково" },
+      { id: 9, en: "take into account", ua: "брати до уваги" },
+      { id: 10, en: "rely on", ua: "покладатися на" },
+      { id: 11, en: "run out of", ua: "закінчитися, вичерпатися" },
+      { id: 12, en: "come across", ua: "випадково натрапити" },
+      { id: 13, en: "whereas", ua: "в той час як" },
+      { id: 14, en: "due to", ua: "через" },
+      { id: 15, en: "receipt", ua: "чек, квитанція" },
+      { id: 16, en: "recipe", ua: "кулінарний рецепт" }
+    ];
+
+    const KEY = "slova_zoshyt_v1";
+    let state = JSON.parse(localStorage.getItem(KEY) || "null") || {
+      total: 0, correct: 0, streak: 0, best: 0, mistakes: []
+    };
+    let dir = "en2ua";
+    let queue = [];
+    let idx = 0;
+    let current = null;
+
+    function save() {
+      localStorage.setItem(KEY, JSON.stringify(state));
+      renderStats();
+    }
+
+    function renderStats() {
+      document.getElementById("stTotal").textContent = state.total;
+      const acc = state.total ? Math.round((state.correct / state.total) * 100) : 0;
+      document.getElementById("stAcc").textContent = acc + "%";
+      document.getElementById("stStreak").textContent = state.best;
+      document.getElementById("mistakesCount").textContent = state.mistakes.length + " слів чекає";
+    }
+
+    function toggleDir() {
+      dir = dir === "en2ua" ? "ua2en" : "en2ua";
+      document.getElementById("modeLabel").textContent = dir === "en2ua" ? "EN → UA" : "UA → EN";
+      if (!document.getElementById("quizView").classList.contains("hide") && current) {
+        renderQuestion();
+      }
+    }
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function startQuiz(mode) {
+      if (mode === "mistakes") {
+        queue = WORDS.filter(w => state.mistakes.includes(w.id));
+        if (!queue.length) {
+          alert("Помилок поки немає — усе вивчено!");
+          return;
+        }
+        queue = shuffle(queue);
+      } else if (mode === "round10") {
+        queue = shuffle(WORDS).slice(0, 10);
+      } else {
+        queue = shuffle(WORDS);
+      }
+      idx = 0;
+      document.getElementById("homeView").classList.add("hide");
+      document.getElementById("quizView").classList.remove("hide");
+      document.getElementById("backBtn").classList.remove("hide");
+      renderQuestion();
+    }
+
+    function goHome() {
+      document.getElementById("quizView").classList.add("hide");
+      document.getElementById("homeView").classList.remove("hide");
+      document.getElementById("backBtn").classList.add("hide");
+      document.getElementById("modeLabel").textContent = "Слова зошит";
+    }
+
+    function renderQuestion() {
+      current = queue[idx];
+      document.getElementById("progress").textContent = `Питання ${idx + 1} з ${queue.length} · Серія: ${state.streak}`;
+      document.getElementById("questionWord").textContent = dir === "en2ua" ? current.en : current.ua;
+      document.getElementById("feedback").textContent = "";
+      document.getElementById("nextBtn").classList.add("hide");
+
+      const wrongPool = shuffle(WORDS.filter(w => w.id !== current.id)).slice(0, 3);
+      const options = shuffle([current, ...wrongPool]);
+      const box = document.getElementById("options");
+      box.innerHTML = "";
+
+      options.forEach(opt => {
+        const btn = document.createElement("button");
+        btn.className = "opt";
+        btn.textContent = dir === "en2ua" ? opt.ua : opt.en;
+        btn.onclick = () => checkAnswer(btn, opt.id === current.id);
+        box.appendChild(btn);
+      });
+    }
+
+    function checkAnswer(btn, isOk) {
+      const all = document.querySelectorAll(".opt");
+      all.forEach(b => b.disabled = true);
+
+      state.total += 1;
+      if (isOk) {
+        btn.classList.add("ok");
+        state.correct += 1;
+        state.streak += 1;
+        if (state.streak > state.best) state.best = state.streak;
+        state.mistakes = state.mistakes.filter(id => id !== current.id);
+        document.getElementById("feedback").textContent = "Правильно!";
+      } else {
+        btn.classList.add("bad");
+        state.streak = 0;
+        if (!state.mistakes.includes(current.id)) state.mistakes.push(current.id);
+        const rightText = dir === "en2ua" ? current.ua : current.en;
+        document.getElementById("feedback").textContent = "Помилка. Правильно: " + rightText;
+      }
+      save();
+      document.getElementById("nextBtn").classList.remove("hide");
+    }
+
+    function nextQuestion() {
+      idx += 1;
+      if (idx >= queue.length) {
+        alert("Раунд завершено!");
+        goHome();
+        return;
+      }
+      renderQuestion();
+    }
+
+    renderStats();
+  </script>
+</body>
+</html>
