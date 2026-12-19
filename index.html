@@ -1015,16 +1015,13 @@ renderCountdown();
             else if (nextBtn && !nextBtn.classList.contains("hide")) nextBtn.click();
           }
         });
-
-        // Перехоплюємо renderQuestion, щоб UI автоматично оновлювався на кожному слові
-        const origRenderQuestion = window.renderQuestion || (typeof renderQuestion === "function" ? renderQuestion : null);
-        if (typeof renderQuestion === "function") {
-          const _orig = renderQuestion;
-          renderQuestion = function () {
-            _orig.apply(this, arguments);
-            updateTypingUI();
-          };
-        }
+const quizViewEl = document.getElementById("quizView");
+if (quizViewEl && typeof MutationObserver !== "undefined") {
+  const obs = new MutationObserver(() => updateTypingUI());
+  obs.observe(quizViewEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+}
+        
+        
 
         // Оновлюємо інтерфейс при перемиканні напрямку EN↔UA або натисканні "Далі"
         document.getElementById("dirBtn")?.addEventListener("click", () => setTimeout(updateTypingUI, 10));
