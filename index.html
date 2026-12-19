@@ -192,18 +192,19 @@
       </div>
       <div class="card" id="startMistakesBtn">
         <div class="card-title">Робота над помилками</div>
-        <div class="card" id="openVocabBtn">
-  <div class="card-title">Список слів теми</div>
-  <div class="card-sub" id="vocabCount">Усі EN ↔ UA пари</div>
-        </div>
         
         
         <div class="card-sub" id="mistakesCount">0 слів чекає</div>
       </div>
     </div>
-
+<div class="card" id="openVocabBtn">
+  <div class="card-title">Список слів теми</div>
+  <div class="card-sub" id="vocabCount">Усі EN ↔ UA пари</div>
+</div>
+    
     <div id="quizView" class="hide">
       <div id="progress" style="font-size:13px;color:var(--muted);"></div>
+      
       <div id="questionCat" class="q-cat"></div>
       <div id="questionWord" class="q-word"></div>
       <div id="options"></div>
@@ -821,43 +822,80 @@ function renderCountdown() {
   }
 }
 renderCountdown();
-      (function initVocabList() {
+           (function initVocabList() {
         const menu = document.getElementById("topicMenuView");
         const vocabView = document.getElementById("vocabView");
         const vocabList = document.getElementById("vocabList");
         const vocabTitle = document.getElementById("vocabTitle");
         const vocabSearch = document.getElementById("vocabSearch");
         const backBtn = document.getElementById("backBtn");
+        const topicsList = document.getElementById("topicsList");
         if (!menu || !vocabView || !vocabList || typeof WORDS === "undefined") return;
 
+        let activeTopicKey = "ALL";
+        let activeTopicLabel = "Усі теми (мікс)";
+
+        // Запам'ятовуємо, яку тему натиснули у списку тем
+        if (topicsList) {
+          topicsList.addEventListener("click", (e) => {
+            const card = e.target.closest(".card, .topic-card, [data-topic]");
+            if (!card) return;
+            const raw = (card.dataset.topic || card.dataset.key || card.textContent || "").trim();
+            if (!raw || /мікс|усі теми/i.test(raw)) {
+              activeTopicKey = "ALL";
+              activeTopicLabel = "Усі теми (мікс)";
+            } else {
+              const titleEl = document.getElementById("selectedTopicTitle");
+              const heading = (titleEl && titleEl.textContent || raw).split("\n")[0].trim();
+              activeTopicKey = heading;
+              activeTopicLabel = heading;
+            }
+          }, true);
+        }
+
+        // Виносимо картку списку слів окремо в кінець меню теми (не всередину помилок)
         let openBtn = document.getElementById("openVocabBtn");
+        const mistakesBtn = document.getElementById("startMistakesBtn");
         if (!openBtn) {
           openBtn = document.createElement("div");
           openBtn.className = "card";
           openBtn.id = "openVocabBtn";
           openBtn.innerHTML = '<div class="card-title">Список слів теми</div><div class="card-sub" id="vocabCount">Усі EN ↔ UA пари</div>';
+        }
+        if (mistakesBtn && mistakesBtn.parentNode === menu) {
+          mistakesBtn.insertAdjacentElement("afterend", openBtn);
+        } else {
           menu.appendChild(openBtn);
         }
 
-        const getCurrentTopic = () => {
-          const titleEl = document.getElementById("selectedTopicTitle");
-          const txt = (titleEl && titleEl.textContent || "").trim();
-          if (!txt || /мікс|усі теми/i.test(txt)) return "ALL";
-          return txt;
+        const matchesTopic = (w, topic) => {
+          if (topic === "ALL") return true;
+          const fields = [w.cat, w.category, w.topic, w.theme, w.group]
+            .filter(Boolean)
+            .map(s => String(s).trim().toLowerCase());
+          const target = String(topic).trim().toLowerCase();
+          return fields.some(f => f === target || f.includes(target) || target.includes(f));
         };
 
         const renderVocab = () => {
-          const topic = getCurrentTopic();
+          const titleEl = document.getElementById("selectedTopicTitle");
+          const currentHeading = (titleEl && titleEl.textContent || "").trim();
+          const topic = currentHeading && !/мікс|усі теми/i.test(currentHeading) ? currentHeading : activeTopicKey;
+          const label = topic === "ALL" ? "Усі теми (мікс)" : topic;
+
           const q = (vocabSearch && vocabSearch.value || "").trim().toLowerCase();
-          const pool = topic === "ALL" ? WORDS : WORDS.filter(w => (w.cat || w.topic) === topic);
+          const pool = WORDS.filter(w => matchesTopic(w, topic));
           const items = q
-            ? pool.filter(w => String(w.en || "").toLowerCase().includes(q) || String(w.ua || "").toLowerCase().includes(q))
+            ? pool.filter(w =>
+                String(w.en || "").toLowerCase().includes(q) ||
+                String(w.ua || "").toLowerCase().includes(q)
+              )
             : pool;
 
-          if (vocabTitle) vocabTitle.textContent = `${topic === "ALL" ? "Усі теми" : topic} (${items.length})`;
+          if (vocabTitle) vocabTitle.textContent = `${label} (${items.length})`;
           vocabList.innerHTML = items.length
             ? items.map(w => `<div class="vocab-row"><div class="vocab-en">${w.en}</div><div class="vocab-ua">${w.ua}</div></div>`).join("")
-            : '<div class="card-sub">Нічого не знайдено.</div>';
+            : '<div class="card-sub">У цій темі поки немає слів або назва теми не збігається.</div>';
         };
 
         const showVocabScreen = () => {
