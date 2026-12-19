@@ -125,6 +125,37 @@
       font-size: 13px;
     }
     .hide { display: none; }
+    .search-input {
+  width: 100%;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 14px;
+  margin-bottom: 12px;
+  outline: none;
+}
+.vocab-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+.vocab-en { font-weight: 600; }
+.vocab-ua { color: var(--muted); text-align: right; }
+.vocab-group {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0 6px;
+  font-weight: 600;
+}
+
   </style>
 </head>
 <body>
@@ -161,6 +192,12 @@
       </div>
       <div class="card" id="startMistakesBtn">
         <div class="card-title">Робота над помилками</div>
+        <div class="card" id="openVocabBtn">
+  <div class="card-title">Список слів теми</div>
+  <div class="card-sub" id="vocabCount">Усі EN ↔ UA пари</div>
+        </div>
+        
+        
         <div class="card-sub" id="mistakesCount">0 слів чекає</div>
       </div>
     </div>
@@ -174,7 +211,12 @@
       <button id="nextBtn" class="btn primary hide" style="width:100%;" type="button">Далі</button>
     </div>
   </div>
-
+<div id="vocabView" class="hide">
+  <div id="vocabTitle" class="section-title"></div>
+  <input id="vocabSearch" class="search-input" type="search" placeholder="Пошук англійською або українською..." />
+  <div id="vocabList"></div>
+</div>
+  
   <script>
     (function () {
       const showErr = (msg) => {
@@ -779,6 +821,71 @@ function renderCountdown() {
   }
 }
 renderCountdown();
+      (function initVocabList() {
+        const menu = document.getElementById("topicMenuView");
+        const vocabView = document.getElementById("vocabView");
+        const vocabList = document.getElementById("vocabList");
+        const vocabTitle = document.getElementById("vocabTitle");
+        const vocabSearch = document.getElementById("vocabSearch");
+        const backBtn = document.getElementById("backBtn");
+        if (!menu || !vocabView || !vocabList || typeof WORDS === "undefined") return;
+
+        let openBtn = document.getElementById("openVocabBtn");
+        if (!openBtn) {
+          openBtn = document.createElement("div");
+          openBtn.className = "card";
+          openBtn.id = "openVocabBtn";
+          openBtn.innerHTML = '<div class="card-title">Список слів теми</div><div class="card-sub" id="vocabCount">Усі EN ↔ UA пари</div>';
+          menu.appendChild(openBtn);
+        }
+
+        const getCurrentTopic = () => {
+          const titleEl = document.getElementById("selectedTopicTitle");
+          const txt = (titleEl && titleEl.textContent || "").trim();
+          if (!txt || /мікс|усі теми/i.test(txt)) return "ALL";
+          return txt;
+        };
+
+        const renderVocab = () => {
+          const topic = getCurrentTopic();
+          const q = (vocabSearch && vocabSearch.value || "").trim().toLowerCase();
+          const pool = topic === "ALL" ? WORDS : WORDS.filter(w => (w.cat || w.topic) === topic);
+          const items = q
+            ? pool.filter(w => String(w.en || "").toLowerCase().includes(q) || String(w.ua || "").toLowerCase().includes(q))
+            : pool;
+
+          if (vocabTitle) vocabTitle.textContent = `${topic === "ALL" ? "Усі теми" : topic} (${items.length})`;
+          vocabList.innerHTML = items.length
+            ? items.map(w => `<div class="vocab-row"><div class="vocab-en">${w.en}</div><div class="vocab-ua">${w.ua}</div></div>`).join("")
+            : '<div class="card-sub">Нічого не знайдено.</div>';
+        };
+
+        const showVocabScreen = () => {
+          ["topicsView", "topicMenuView", "quizView"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.classList.add("hide");
+          });
+          vocabView.classList.remove("hide");
+          if (vocabSearch) vocabSearch.value = "";
+          renderVocab();
+        };
+
+        openBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          showVocabScreen();
+        });
+
+        if (vocabSearch) vocabSearch.addEventListener("input", renderVocab);
+
+        if (backBtn) {
+          backBtn.addEventListener("click", () => {
+            if (!vocabView.classList.contains("hide")) {
+              vocabView.classList.add("hide");
+              menu.classList.remove("hide");
+            }
+          }, true);
+        }
+      })();
 
         renderTopics();
         renderStats();
