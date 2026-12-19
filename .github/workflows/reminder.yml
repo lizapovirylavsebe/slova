@@ -1,0 +1,46 @@
+name: Daily NMT Reminder
+
+on:
+  schedule:
+    - cron: "0 16 * * *" # 16:00 UTC = 18:00 EET (зима) / 19:00 EEST (літо)
+  workflow_dispatch:
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Telegram reminder
+        env:
+          BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python3 - <<'EOF'
+          import datetime, json, os, urllib.request
+          from zoneinfo import ZoneInfo
+
+          tz = ZoneInfo("Europe/Kyiv")
+          today = datetime.datetime.now(tz).date()
+          target = datetime.date(today.year, 5, 31)
+          if target < today:
+              target = datetime.date(today.year + 1, 5, 31)
+          days = (target - today).days
+
+          text = f"До НМТ (орієнтир 31 травня) залишилося {days} днів! Час повторити слова."
+          payload = {
+              "chat_id": os.environ["CHAT_ID"],
+              "text": text,
+              "reply_markup": {
+                  "inline_keyboard": [[
+                      {"text": "Відкрити тренажер", "web_app": {"url": "https://lizapovirylavsebe.github.io/slova/"}}
+                  ]]
+              }
+          }
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{os.environ['BOT_TOKEN']}/sendMessage",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST"
+          )
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              print(resp.status)
+          EOF
