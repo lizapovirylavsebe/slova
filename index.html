@@ -4,7 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Слова зошит — тренажер</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"> .countdown {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  color: var(--text);
+}
+  </script>
   <style>
     :root {
       --bg: #0c0c0e;
@@ -127,7 +136,8 @@
     </div>
 
     <div id="errBox" class="err hide"></div>
-
+<div id="nmtCountdown" class="countdown"></div>
+    
     <div class="stats">
       <div class="box"><div id="stTotal" class="num">0</div><div class="lbl">відповідей</div></div>
       <div class="box"><div id="stAcc" class="num">0%</div><div class="lbl">правильних</div></div>
@@ -755,6 +765,20 @@
           }
           renderQuestion();
         });
+function renderCountdown() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let target = new Date(now.getFullYear(), 4, 31); // 4 = травень
+  if (target < start) target = new Date(now.getFullYear() + 1, 4, 31);
+  const days = Math.round((target - start) / 86400000);
+  const el = document.getElementById("nmtCountdown");
+  if (el) {
+    el.textContent = days === 0
+      ? "31 травня вже сьогодні!"
+      : `До 31 травня залишилось ${days} днів!`;
+  }
+}
+renderCountdown();
 
         renderTopics();
         renderStats();
