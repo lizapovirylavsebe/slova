@@ -208,6 +208,11 @@
       <div id="questionCat" class="q-cat"></div>
       <div id="questionWord" class="q-word"></div>
       <div id="options"></div>
+      <div id="mistakeInputWrap" class="hide" style="margin-top:12px;">
+  <input id="mistakeInput" class="search-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Введи відповідь..." />
+  <button id="checkMistakeBtn" class="btn primary" style="width:100%; margin-top:8px;" type="button">Перевірити</button>
+      </div>
+      
       <div id="feedback" class="feedback"></div>
       <button id="nextBtn" class="btn primary hide" style="width:100%;" type="button">Далі</button>
     </div>
@@ -923,6 +928,107 @@ renderCountdown();
             }
           }, true);
         }
+      })();
+      (function initMistakeTyping() {
+        const optionsEl = document.getElementById("options");
+        const wrapEl = document.getElementById("mistakeInputWrap");
+        const inputEl = document.getElementById("mistakeInput");
+        const checkBtn = document.getElementById("checkMistakeBtn");
+        const feedbackEl = document.getElementById("feedback");
+        const nextBtn = document.getElementById("nextBtn");
+        if (!optionsEl || !wrapEl || !inputEl || !checkBtn) return;
+
+        let isMistakeMode = false;
+
+        // Відстежуємо, коли запускається саме "Робота над помилками"
+        document.getElementById("startMistakesBtn")?.addEventListener("click", () => { isMistakeMode = true; }, true);
+        document.getElementById("startAllBtn")?.addEventListener("click", () => { isMistakeMode = false; }, true);
+        document.getElementById("startRound10Btn")?.addEventListener("click", () => { isMistakeMode = false; }, true);
+
+        const norm = (s) => String(s || "").toLowerCase().trim().replace(/\s+/g, " ");
+
+        const updateTypingUI = () => {
+          if (isMistakeMode && view === "quiz" && current) {
+            optionsEl.classList.add("hide");
+            wrapEl.classList.remove("hide");
+            inputEl.value = "";
+            inputEl.disabled = false;
+            checkBtn.disabled = false;
+            inputEl.placeholder = dir === "en2ua"
+              ? "Введи переклад українською..."
+              : "Введи слово англійською...";
+            setTimeout(() => inputEl.focus(), 50);
+          } else {
+            optionsEl.classList.remove("hide");
+            wrapEl.classList.add("hide");
+          }
+        };
+
+        const checkAnswer = () => {
+          if (!current || inputEl.disabled) return;
+          const userVal = norm(inputEl.value);
+          if (!userVal) return;
+
+          const correctRaw = dir === "en2ua" ? current.ua : current.en;
+          // Розбиваємо варіанти через кому, "/" або ";" щоб зараховувало синоніми
+          const variants = String(correctRaw || "")
+            .split(/[,;/=]+/)
+            .map(norm)
+            .filter(Boolean);
+
+          const isOk = userVal === norm(correctRaw) || variants.includes(userVal);
+
+          inputEl.disabled = true;
+          checkBtn.disabled = true;
+
+          if (feedbackEl) {
+            feedbackEl.className = "feedback " + (isOk ? "ok" : "bad");
+            feedbackEl.textContent = isOk
+              ? `✅ Правильно! ${current.en} — ${current.ua}`
+              : `❌ Не зовсім. Правильно: ${correctRaw}`;
+          }
+
+          // Оновлюємо статистику і прибираємо слово з помилок, якщо введено правильно
+          if (typeof state !== "undefined") {
+            state.total = (state.total || 0) + 1;
+            if (isOk) {
+              state.correct = (state.correct || 0) + 1;
+              state.streak = (state.streak || 0) + 1;
+              if (state.streak > (state.bestStreak || 0)) state.bestStreak = state.streak;
+              if (Array.isArray(state.mistakes)) {
+                state.mistakes = state.mistakes.filter(id => id !== current.id);
+              }
+            } else {
+              state.streak = 0;
+            }
+            if (typeof saveState === "function") saveState();
+            if (typeof renderStats === "function") renderStats();
+          }
+
+          if (nextBtn) nextBtn.classList.remove("hide");
+        };
+
+        checkBtn.addEventListener("click", checkAnswer);
+        inputEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            if (!inputEl.disabled) checkAnswer();
+            else if (nextBtn && !nextBtn.classList.contains("hide")) nextBtn.click();
+          }
+        });
+
+        // Перехоплюємо renderQuestion, щоб UI автоматично оновлювався на кожному слові
+        const origRenderQuestion = window.renderQuestion || (typeof renderQuestion === "function" ? renderQuestion : null);
+        if (typeof renderQuestion === "function") {
+          const _orig = renderQuestion;
+          renderQuestion = function () {
+            _orig.apply(this, arguments);
+            updateTypingUI();
+          };
+        }
+
+        // Оновлюємо інтерфейс при перемиканні напрямку EN↔UA або натисканні "Далі"
+        document.getElementById("dirBtn")?.addEventListener("click", () => setTimeout(updateTypingUI, 10));
+        nextBtn?.addEventListener("click", () => setTimeout(updateTypingUI, 10));
       })();
 
         renderTopics();
