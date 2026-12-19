@@ -654,4 +654,115 @@
 
         const buildOptions = (target) => {
           const field = dir === "en2ua" ? "ua" : "en";
-       
+                 const sameCat = shuffle(WORDS.filter(w => w.id !== target.id && w.cat === target.cat && w[field] !== target[field]));
+          const others = shuffle(WORDS.filter(w => w.id !== target.id && w[field] !== target[field]));
+          const distractors = [];
+          const used = new Set([target[field]]);
+
+          for (const item of [...sameCat, ...others]) {
+            if (distractors.length >= 3) break;
+            if (!used.has(item[field])) {
+              used.add(item[field]);
+              distractors.push(item[field]);
+            }
+          }
+          return shuffle([target[field], ...distractors]);
+        };
+
+        const renderQuestion = () => {
+          current = queue[idx];
+          answered = false;
+          document.getElementById("progress").textContent = `Питання ${idx + 1} з ${queue.length} · Серія: ${state.streak}`;
+          document.getElementById("questionCat").textContent = current.cat;
+          document.getElementById("questionWord").textContent = dir === "en2ua" ? current.en : current.ua;
+          document.getElementById("feedback").textContent = "";
+          document.getElementById("nextBtn").classList.add("hide");
+
+          const rightText = dir === "en2ua" ? current.ua : current.en;
+          const opts = buildOptions(current);
+          const wrap = document.getElementById("options");
+          wrap.innerHTML = "";
+
+          opts.forEach(text => {
+            const btn = document.createElement("button");
+            btn.className = "opt";
+            btn.type = "button";
+            btn.textContent = text;
+            btn.addEventListener("click", () => {
+              if (answered) return;
+              answered = true;
+              const isOk = text === rightText;
+              document.querySelectorAll(".opt").forEach(b => {
+                b.disabled = true;
+                if (b.textContent === rightText) b.classList.add("ok");
+              });
+              state.total += 1;
+              if (isOk) {
+                state.correct += 1;
+                state.streak += 1;
+                if (state.streak > state.best) state.best = state.streak;
+                state.mistakes = state.mistakes.filter(id => id !== current.id);
+                document.getElementById("feedback").textContent = "Правильно!";
+              } else {
+                btn.classList.add("bad");
+                state.streak = 0;
+                if (!state.mistakes.includes(current.id)) state.mistakes.push(current.id);
+                document.getElementById("feedback").textContent = "Правильна відповідь: " + rightText;
+              }
+              save();
+              document.getElementById("nextBtn").classList.remove("hide");
+            });
+            wrap.appendChild(btn);
+          });
+        };
+
+        const startQuiz = (mode) => {
+          const pool = selectedTopic === "ALL" ? WORDS : WORDS.filter(w => w.cat === selectedTopic);
+          if (mode === "mistakes") {
+            const list = pool.filter(w => state.mistakes.includes(w.id));
+            if (!list.length) {
+              alert("У цій темі немає слів у роботі над помилками.");
+              return;
+            }
+            queue = shuffle(list);
+          } else if (mode === "round10") {
+            queue = shuffle(pool).slice(0, Math.min(10, pool.length));
+          } else {
+            queue = shuffle(pool);
+          }
+          idx = 0;
+          showView("quiz");
+          renderQuestion();
+        };
+
+        document.getElementById("backBtn").addEventListener("click", () => {
+          showView(view === "quiz" ? "menu" : "topics");
+        });
+        document.getElementById("dirBtn").addEventListener("click", () => {
+          dir = dir === "en2ua" ? "ua2en" : "en2ua";
+          renderStats();
+          if (view === "quiz" && current) renderQuestion();
+        });
+        document.getElementById("startAllBtn").addEventListener("click", () => startQuiz("all"));
+        document.getElementById("startRound10Btn").addEventListener("click", () => startQuiz("round10"));
+        document.getElementById("startMistakesBtn").addEventListener("click", () => startQuiz("mistakes"));
+        document.getElementById("nextBtn").addEventListener("click", () => {
+          idx += 1;
+          if (idx >= queue.length) {
+            alert("Раунд завершено!");
+            showView("menu");
+            return;
+          }
+          renderQuestion();
+        });
+
+        renderTopics();
+        renderStats();
+      } catch (err) {
+        showErr("Не вдалося ініціалізувати тренажер: " + err.message);
+      }
+    })();
+  </script>
+</body>
+</html>
+
