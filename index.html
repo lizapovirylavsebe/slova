@@ -1040,6 +1040,246 @@ renderCountdown();
         document.getElementById("dirBtn")?.addEventListener("click", () => setTimeout(updateTypingUI, 10));
         nextBtn?.addEventListener("click", () => setTimeout(updateTypingUI, 10));
       })();
+(function initEditableVocabAndTopics() {
+  if (typeof WORDS === "undefined" || !Array.isArray(WORDS)) return;
+
+  const STORAGE_KEY = "slova_custom_overrides_v1";
+  const defaultOverrides = {
+    addedWords: [],     // { id, cat, en, ua }
+    editedWords: {},     // { [id]: { en, ua, cat } }
+    deletedIds: [],      // [id, ...]
+    topicMeta: {}        // { [cat]: { icon, title } }
+  };
+
+  const loadOverrides = () => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return structuredClone(defaultOverrides);
+      const parsed = JSON.parse(raw);
+      return {
+        addedWords: Array.isArray(parsed.addedWords) ? parsed.addedWords : [],
+        editedWords: parsed.editedWords && typeof parsed.editedWords === "object" ? parsed.editedWords : {},
+        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [],
+        topicMeta: parsed.topicMeta && typeof parsed.topicMeta === "object" ? parsed.topicMeta : {}
+      };
+    } catch {
+      return structuredClone(defaultOverrides);
+    }
+  };
+
+  const overrides = loadOverrides();
+  const saveOverrides = () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(overrides));
+    } catch {}
+  };
+
+  // Синхронізуємо робочий масив слів з базовим WORDS + правками
+  const baseWords = WORDS.map(w => ({ ...w }));
+  const rebuildWords = () => {
+    const deleted = new Set(overrides.deletedIds);
+    const merged = [];
+
+    for (const w of baseWords) {
+      if (deleted.has(w.id)) continue;
+      const edit = overrides.editedWords[w.id];
+      merged.push(edit ? { ...w, ...edit } : { ...w });
+    }
+    for (const w of overrides.addedWords) {
+      if (deleted.has(w.id)) continue;
+      const edit = overrides.editedWords[w.id];
+      merged.push(edit ? { ...w, ...edit } : { ...w });
+    }
+
+    WORDS.length = 0;
+    WORDS.push(...merged);
+  };
+
+  rebuildWords();
+
+  // Хелпер для відображення назви/іконки теми без ламання ключа фільтрації cat
+  window.getTopicDisplay = (cat, fallbackIcon = "📌") => {
+    const meta = overrides.topicMeta[cat] || {};
+    return {
+      icon: meta.icon || fallbackIcon,
+      title: meta.title || cat
+    };
+  };
+
+  // Створюємо легку модалку редагування/додавання всередині документа
+  const modal = document.createElement("div");
+  modal.id = "vocabEditorModal";
+  modal.style.cssText = [
+    "position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;",
+    "align-items:center;justify-content:center;z-index:9999;padding:16px;"
+  ].join("");
+  modal.innerHTML = `
+    <div style="background:#17181c;color:#fff;border:1px solid #2d3039;border-radius:14px;padding:16px;width:100%;max-width:420px;box-sizing:border-box;">
+      <div id="edModalTitle" style="font-weight:700;font-size:16px;margin-bottom:12px;">Редагування</div>
+      <div id="edWordFields">
+        <label style="display:block;font-size:12px;opacity:.8;margin-bottom:4px;">Англійське слово</label>
+        <input id="edEn" class="search-input" type="text" style="width:100%;margin-bottom:10px;" />
+        <label style="display:block;font-size:12px;opacity:.8;margin-bottom:4px;">Переклад українською</label>
+        <input id="edUa" class="search-input" type="text" style="width:100%;margin-bottom:10px;" />
+        <label style="display:block;font-size:12px;opacity:.8;margin-bottom:4px;">Тема (ключ)</label>
+        <select id="edCat" class="search-input" style="width:100%;margin-bottom:12px;"></select>
+      </div>
+      <div id="edTopicFields" style="display:none;">
+        <label style="display:block;font-size:12px;opacity:.8;margin-bottom:4px;">Іконка / емодзі</label>
+        <input id="edTopicIcon" class="search-input" type="text" maxlength="8" style="width:100%;margin-bottom:10px;" />
+        <label style="display:block;font-size:12px;opacity:.8;margin-bottom:4px;">Назва для показу</label>
+        <input id="edTopicTitle" class="search-input" type="text" style="width:100%;margin-bottom:12px;" />
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        <button id="edDeleteBtn" type="button" class="btn" style="background:#3a1d22;color:#ffb4be;">Видалити</button>
+        <button id="edCancelBtn" type="button" class="btn">Скасувати</button>
+        <button id="edSaveBtn" type="button" class="btn primary">Зберегти</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  let mode = "add"; // "add" | "editWord" | "editTopic"
+  let activeWordId = null;
+  let activeTopicCat = null;
+
+  const refreshUI = () => {
+    rebuildWords();
+    saveOverrides();
+    if (typeof renderTopics === "function") renderTopics();
+    if (typeof renderStats === "function") renderStats();
+    document.getElementById("vocabSearch")?.dispatchEvent(new Event("input"));
+  };
+
+  const openWordModal = (word = null) => {
+    mode = word ? "editWord" : "add";
+    activeWordId = word ? word.id : null;
+    document.getElementById("edModalTitle").textContent = word ? "Редагувати слово" : "Додати слово";
+    document.getElementById("edWordFields").style.display = "block";
+    document.getElementById("edTopicFields").style.display = "none";
+    document.getElementById("edDeleteBtn").style.display = word ? "inline-flex" : "none";
+
+    const cats = [...new Set(WORDS.map(w => w.cat))];
+    const sel = document.getElementById("edCat");
+    sel.innerHTML = cats.map(c => `<option value="${c}">${window.getTopicDisplay(c).title}</option>`).join("");
+
+    const currentCat = word?.cat || (typeof selectedTopic !== "undefined" && selectedTopic !== "ALL" ? selectedTopic : cats[0] || "");
+    sel.value = currentCat;
+    document.getElementById("edEn").value = word?.en || "";
+    document.getElementById("edUa").value = word?.ua || "";
+    modal.style.display = "flex";
+  };
+
+  const openTopicModal = (cat) => {
+    mode = "editTopic";
+    activeTopicCat = cat;
+    const display = window.getTopicDisplay(cat);
+    document.getElementById("edModalTitle").textContent = `Тема: ${cat}`;
+    document.getElementById("edWordFields").style.display = "none";
+    document.getElementById("edTopicFields").style.display = "block";
+    document.getElementById("edDeleteBtn").style.display = "none";
+    document.getElementById("edTopicIcon").value = display.icon;
+    document.getElementById("edTopicTitle").value = display.title;
+    modal.style.display = "flex";
+  };
+
+  document.getElementById("edCancelBtn").addEventListener("click", () => {
+    modal.style.display = "none";
+  });
+
+  document.getElementById("edDeleteBtn").addEventListener("click", () => {
+    if (!activeWordId) return;
+    overrides.addedWords = overrides.addedWords.filter(w => w.id !== activeWordId);
+    delete overrides.editedWords[activeWordId];
+    if (!overrides.deletedIds.includes(activeWordId)) overrides.deletedIds.push(activeWordId);
+    modal.style.display = "none";
+    refreshUI();
+  });
+
+  document.getElementById("edSaveBtn").addEventListener("click", () => {
+    if (mode === "editTopic" && activeTopicCat) {
+      overrides.topicMeta[activeTopicCat] = {
+        icon: document.getElementById("edTopicIcon").value.trim() || "📌",
+        title: document.getElementById("edTopicTitle").value.trim() || activeTopicCat
+      };
+      modal.style.display = "none";
+      refreshUI();
+      return;
+    }
+
+    const en = document.getElementById("edEn").value.trim();
+    const ua = document.getElementById("edUa").value.trim();
+    const cat = document.getElementById("edCat").value;
+    if (!en || !ua || !cat) return;
+
+    if (mode === "add") {
+      const id = "custom_" + Date.now();
+      overrides.addedWords.push({ id, cat, en, ua });
+    } else if (mode === "editWord" && activeWordId) {
+      const isCustom = overrides.addedWords.some(w => w.id === activeWordId);
+      if (isCustom) {
+        overrides.addedWords = overrides.addedWords.map(w => w.id === activeWordId ? { ...w, en, ua, cat } : w);
+      } else {
+        overrides.editedWords[activeWordId] = { en, ua, cat };
+      }
+    }
+
+    modal.style.display = "none";
+    refreshUI();
+  });
+
+  // Додаємо кнопку "Додати слово" і "Змінити тему" у vocabView
+  const vocabView = document.getElementById("vocabView");
+  const vocabList = document.getElementById("vocabList");
+  if (vocabView && vocabList) {
+    const toolbar = document.createElement("div");
+    toolbar.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px;";
+    toolbar.innerHTML = `
+      <button id="addWordBtn" type="button" class="btn primary">+ Додати слово</button>
+      <button id="editCurrentTopicBtn" type="button" class="btn">Змінити тему/іконку</button>
+      <button id="exportJsonBtn" type="button" class="btn">Експорт JSON</button>
+    `;
+    vocabList.parentNode.insertBefore(toolbar, vocabList);
+
+    document.getElementById("addWordBtn").addEventListener("click", () => openWordModal(null));
+    document.getElementById("editCurrentTopicBtn").addEventListener("click", () => {
+      const cat = typeof selectedTopic !== "undefined" && selectedTopic !== "ALL"
+        ? selectedTopic
+        : (WORDS[0]?.cat || "");
+      if (cat) openTopicModal(cat);
+    });
+    document.getElementById("exportJsonBtn").addEventListener("click", async () => {
+      const text = JSON.stringify(overrides, null, 2);
+      try { await navigator.clipboard?.writeText(text); } catch {}
+      alert("JSON з правками скопійовано в буфер обміну (можеш зберегти його або перенести в GitHub).");
+    });
+
+    // Делегування кліку по картці слова в списку
+    vocabList.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-word-id]");
+      if (!item) return;
+      const word = WORDS.find(w => String(w.id) === String(item.dataset.wordId));
+      if (word) openWordModal(word);
+    });
+  }
+
+  // Підв'язуємо data-word-id до елементів списку після рендеру
+  if (vocabList && typeof MutationObserver !== "undefined") {
+    const tagObserver = new MutationObserver(() => {
+      const pool = typeof selectedTopic !== "undefined" && selectedTopic !== "ALL"
+        ? WORDS.filter(w => w.cat === selectedTopic)
+        : WORDS;
+      const children = [...vocabList.children];
+      children.forEach((el, i) => {
+        if (!el.dataset.wordId && pool[i]) {
+          el.dataset.wordId = pool[i].id;
+          el.style.cursor = "pointer";
+        }
+      });
+    });
+    tagObserver.observe(vocabList, { childList: true });
+  }
+})();
 
         renderTopics();
         renderStats();
