@@ -26,7 +26,7 @@ jobs:
               target = datetime.date(today.year + 1, 5, 31)
           days = (target - today).days
 
-          text = f"До НМТ (орієнтир 31 травня) залишилося {days} днів! Час повторити слова."
+          text = f"До НМТ залишилося {days} днів! Час повторити слова"
           payload = {
               "chat_id": os.environ["CHAT_ID"],
               "text": text,
